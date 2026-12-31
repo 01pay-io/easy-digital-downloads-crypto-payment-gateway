@@ -3,7 +3,7 @@ name: Bug
 about: Something does not work
 ---
 
-**Versions** (Easy Digital Downloads, PHP, this plugin: 1.6.0)
+**Versions** (Easy Digital Downloads, PHP, this plugin: 1.6.1)
 
 **What happens, and what you expected**
 
