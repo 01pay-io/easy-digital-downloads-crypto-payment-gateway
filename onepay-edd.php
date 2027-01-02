@@ -2,7 +2,7 @@
 /**
  * Plugin Name: 01Pay — Crypto Payments for Easy Digital Downloads
  * Description: Accept USDT, USDC, BTC, ETH, TON, SOL and other coins in Easy Digital Downloads. The buyer picks the coin on the 01Pay page; the files open once the payment is confirmed on chain.
- * Version: 1.6.1
+ * Version: 1.7.0
  * Requires Plugins: easy-digital-downloads
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -23,22 +23,22 @@ require_once __DIR__ . '/lib/OnePayOrder.php';
 const ONEPAY_EDD_META = '_onepay_checkout_id';
 
 function onepay_edd_api() {
-	return new OnePay_Lite( edd_get_option( 'onepay_base_url', OnePay_Order::URL ), edd_get_option( 'onepay_api_key', '' ) );
+	return new OnePay_EDD_Lite( edd_get_option( 'onepay_base_url', OnePay_EDD_Order::URL ), edd_get_option( 'onepay_api_key', '' ) );
 }
 function onepay_edd_prefix() {
 	return (string) edd_get_option( 'onepay_prefix', 'edd-' );
 }
 /** The order's number and a mark of its random key. */
 function onepay_edd_ref( $order ) {
-	return OnePay_Order::ref( $order->id, $order->payment_key );
+	return OnePay_EDD_Order::ref( $order->id, $order->payment_key );
 }
 function onepay_edd_rate() {
 	return (string) edd_get_option( 'onepay_usd_rate', '' );
 }
 function onepay_edd_ready() {
-	return OnePay_Lite::validKey( edd_get_option( 'onepay_api_key', '' ) )
+	return OnePay_EDD_Lite::validKey( edd_get_option( 'onepay_api_key', '' ) )
 		&& '' !== (string) edd_get_option( 'onepay_webhook_secret', '' )
-		&& null !== OnePay_Order::usd( 1000, edd_get_currency(), onepay_edd_rate() );
+		&& null !== OnePay_EDD_Order::price( 1000, edd_get_currency(), onepay_edd_rate() );
 }
 
 add_filter( 'edd_payment_gateways', function ( $gateways ) {
@@ -66,10 +66,10 @@ add_filter( 'edd_settings_sections_gateways', function ( $sections ) {
 
 add_filter( 'edd_settings_gateways', function ( $settings ) {
 	$settings['onepay'] = array(
-		'onepay_base_url'       => array( 'id' => 'onepay_base_url', 'name' => __( '01Pay address', 'onepay-edd' ), 'desc' => 'https://app.01pay.io', 'type' => 'text', 'std' => OnePay_Order::URL ),
+		'onepay_base_url'       => array( 'id' => 'onepay_base_url', 'name' => __( '01Pay address', 'onepay-edd' ), 'desc' => 'https://app.01pay.io', 'type' => 'text', 'std' => OnePay_EDD_Order::URL ),
 		'onepay_api_key'        => array( 'id' => 'onepay_api_key', 'name' => __( 'API key', 'onepay-edd' ), 'desc' => __( '01Pay dashboard → API keys. Scopes: "Create invoices" and "Read invoices" only.', 'onepay-edd' ), 'type' => 'password' ),
 		'onepay_webhook_secret' => array( 'id' => 'onepay_webhook_secret', 'name' => __( 'Webhook secret', 'onepay-edd' ), 'desc' => __( '01Pay dashboard → Webhooks → signing secret. For a test key, the secret shown with that key.', 'onepay-edd' ), 'type' => 'password' ),
-		'onepay_usd_rate'       => array( 'id' => 'onepay_usd_rate', 'name' => __( 'USD per 1 unit of store currency', 'onepay-edd' ), 'desc' => __( 'Only if your store currency is not USD, for example 1.08 for EUR. Empty: the method is hidden for non-USD stores.', 'onepay-edd' ), 'type' => 'text', 'size' => 'small' ),
+		'onepay_usd_rate'       => array( 'id' => 'onepay_usd_rate', 'name' => __( 'USD per 1 unit of store currency', 'onepay-edd' ), 'desc' => __( 'Leave empty: 01Pay converts your prices itself at the current rate. Enter a number only to use your own rate, for example 1.08 for EUR.', 'onepay-edd' ), 'type' => 'text', 'size' => 'small' ),
 		'onepay_prefix'         => array( 'id' => 'onepay_prefix', 'name' => __( 'Order id prefix', 'onepay-edd' ), 'desc' => __( 'Use a different one in every shop on the same 01Pay account.', 'onepay-edd' ), 'type' => 'text', 'size' => 'small', 'std' => 'edd-' ),
 	);
 	return $settings;
@@ -85,9 +85,9 @@ add_action( 'edd_gateway_onepay', function ( $purchase ) {
 		edd_send_back_to_checkout( array( 'payment-mode' => 'onepay' ) );
 	};
 	$currency = edd_get_currency();
-	$usd      = OnePay_Order::usd( $purchase['price'], $currency, onepay_edd_rate() );
-	if ( null === $usd || ! onepay_edd_ready() ) {
-		$sorry( 'Not configured, or no USD rate for ' . $currency );
+	$price    = OnePay_EDD_Order::price( $purchase['price'], $currency, onepay_edd_rate() );
+	if ( null === $price || ! onepay_edd_ready() ) {
+		$sorry( 'Not configured, or no rate for ' . $currency );
 	}
 	$order_id = edd_build_order( array(
 		'price'        => $purchase['price'],
@@ -105,7 +105,7 @@ add_action( 'edd_gateway_onepay', function ( $purchase ) {
 		$sorry( 'Could not create the pending order.' );
 	}
 	try {
-		$c = OnePay_Order::open( onepay_edd_api(), onepay_edd_prefix(), onepay_edd_ref( edd_get_order( $order_id ) ), edd_get_payment_amount( $order_id ), $usd, array(
+		$c = OnePay_EDD_Order::open( onepay_edd_api(), onepay_edd_prefix(), onepay_edd_ref( edd_get_order( $order_id ) ), edd_get_payment_amount( $order_id ), $price, array(
 			'description'  => sprintf( 'Order #%s · %s', edd_get_payment_number( $order_id ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) ),
 			'success_url'  => add_query_arg( array( 'payment-confirmation' => 'onepay', 'payment_key' => $purchase['purchase_key'] ), edd_get_success_page_uri() ),
 			'cancel_url'   => edd_get_checkout_uri(),
@@ -115,7 +115,7 @@ add_action( 'edd_gateway_onepay', function ( $purchase ) {
 		$sorry( $e->getMessage(), $order_id );
 	}
 	edd_update_order_meta( $order_id, ONEPAY_EDD_META, $c['id'] );
-	edd_insert_payment_note( $order_id, sprintf( '01Pay: checkout %s opened for $%s.', $c['id'], number_format( $usd, 2, '.', '' ) ) );
+	edd_insert_payment_note( $order_id, sprintf( '01Pay: checkout %s opened for %s.', $c['id'], OnePay_EDD_Order::money( $c ) ) );
 	edd_empty_cart();
 	wp_redirect( $c['pay_url'] ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- the 01Pay page, offsite by design
 	exit;
@@ -124,7 +124,7 @@ add_action( 'edd_gateway_onepay', function ( $purchase ) {
 /** Apply a checkout, freshly read from the API, to its order. Once, whoever asks. */
 function onepay_edd_settle( array $c ) {
 	global $wpdb;
-	$p = OnePay_Order::parse( onepay_edd_prefix(), $c['order_id'] ?? '' );
+	$p = OnePay_EDD_Order::parse( onepay_edd_prefix(), $c['order_id'] ?? '' );
 	if ( ! $p ) {
 		return 'not ours';
 	}
@@ -133,29 +133,29 @@ function onepay_edd_settle( array $c ) {
 	$wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 15)', $lock ) );
 	try {
 		$order = edd_get_order( $id );
-		if ( ! $order || 'onepay' !== $order->gateway || ! OnePay_Order::same( $p[0], onepay_edd_ref( $order ) ) ) {
+		if ( ! $order || 'onepay' !== $order->gateway || ! OnePay_EDD_Order::same( $p[0], onepay_edd_ref( $order ) ) ) {
 			return 'no such order';
 		}
 		// Straight from the table: the webhook and the buyer's return come together, and EDD keeps the order it read before the lock.
 		$status = (string) $wpdb->get_var( $wpdb->prepare( "SELECT status FROM {$wpdb->prefix}edd_orders WHERE id = %d", $id ) );
 		if ( ! in_array( $status, array( 'pending', 'processing', 'abandoned', 'failed' ), true ) ) {
-			$tx = OnePay_Lite::isPaid( $c ) ? OnePay_Order::txid( $c ) : '';
+			$tx = OnePay_EDD_Lite::isPaid( $c ) ? OnePay_EDD_Order::txid( $c ) : '';
 			if ( $tx && edd_get_payment_transaction_id( $id ) !== $tx && edd_get_order_meta( $id, '_onepay_extra', true ) !== $tx ) {
 				edd_update_order_meta( $id, '_onepay_extra', $tx );
 				edd_insert_payment_note( $id, '01Pay: one more payment came for this order (' . $tx . '). The money is in your 01Pay account: refund the buyer.' );
 			}
 			return 'already handled';
 		}
-		if ( OnePay_Lite::isPaid( $c ) ) {
-			if ( ! OnePay_Order::pays( $c, onepay_edd_prefix(), onepay_edd_ref( $order ), $order->total, $order->currency, onepay_edd_rate() ) ) {
+		if ( OnePay_EDD_Lite::isPaid( $c ) ) {
+			if ( ! OnePay_EDD_Order::pays( $c, onepay_edd_prefix(), onepay_edd_ref( $order ), $order->total, $order->currency, onepay_edd_rate() ) ) {
 				if ( edd_get_order_meta( $id, '_onepay_mismatch', true ) !== $c['id'] ) {
 					edd_update_order_meta( $id, '_onepay_mismatch', $c['id'] );
 					edd_insert_payment_note( $id, '01Pay: ' . $c['id'] . ' is paid, but not for this total. The order was not completed; check it by hand.' );
 				}
 				return 'amount mismatch';
 			}
-			edd_set_payment_transaction_id( $id, OnePay_Order::txid( $c ), $order->total );
-			edd_insert_payment_note( $id, '01Pay: paid ' . OnePay_Order::summary( $c ) );
+			edd_set_payment_transaction_id( $id, OnePay_EDD_Order::txid( $c ), $order->total );
+			edd_insert_payment_note( $id, '01Pay: paid ' . OnePay_EDD_Order::summary( $c ) );
 			edd_update_payment_status( $id, 'complete' );
 			return 'paid';
 		}
@@ -175,7 +175,7 @@ add_action( 'init', function () {
 		return;
 	}
 	nocache_headers();
-	list( $ev, $code ) = OnePay_Order::webhook( edd_get_option( 'onepay_webhook_secret', '' ) );
+	list( $ev, $code ) = OnePay_EDD_Order::webhook( edd_get_option( 'onepay_webhook_secret', '' ) );
 	if ( ! $ev ) {
 		status_header( $code );
 		exit( 'refused' );
